@@ -591,6 +591,34 @@ mod tests {
         assert_eq!(polished.message_count, 5);
     }
 
+    #[test]
+    fn test_polish_session_ignores_meta_user_events() {
+        let (_dir, file_path) = create_temp_jsonl(concat!(
+            r#"{"type":"user","isMeta":true,"turnCompanion":true,"message":{"role":"user","content":"<command-message>workflow-authoring</command-message>\n<command-name>workflow-authoring</command-name>\n<skill-format>true</skill-format>"},"uuid":"m1","timestamp":"2026-01-01T00:00:00Z","sessionId":"s1"}"#,
+            "\n",
+            r##"{"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"# Skill body"}]},"uuid":"m2","timestamp":"2026-01-01T00:00:01Z","sessionId":"s1"}"##,
+            "\n",
+            r#"{"type":"user","origin":{"kind":"human"},"turnOrigin":"human","message":{"role":"user","content":"真正的问题"},"uuid":"u1","timestamp":"2026-01-01T00:00:02Z","sessionId":"s1"}"#,
+            "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"回答"}]},"uuid":"a1","timestamp":"2026-01-01T00:00:03Z","sessionId":"s1"}"#,
+            "\n",
+            r#"{"type":"user","message":{"role":"user","content":"[Request interrupted by user]"},"uuid":"u2","timestamp":"2026-01-01T00:00:04Z","sessionId":"s1"}"#,
+            "\n",
+            r#"{"type":"user","origin":{"kind":"human"},"turnOrigin":"human","message":{"role":"user","content":"第二个问题"},"uuid":"u3","timestamp":"2026-01-01T00:00:05Z","sessionId":"s1"}"#,
+            "\n",
+        ));
+        let provider: Arc<dyn ChatProvider> = Arc::new(ClaudeCodeProvider::new());
+
+        let polished = polish_session(&file_path, &provider).unwrap();
+        assert_eq!(polished.display, "真正的问题");
+        assert_eq!(polished.last_user_text, "第二个问题");
+        // 仅真实 user/assistant 计入消息数：u1、a1、u3
+        assert_eq!(polished.message_count, 3);
+
+        let detail = parse_session_detail(&file_path, &provider).unwrap();
+        assert_eq!(detail.display, "真正的问题");
+    }
+
     // ===== create_skeleton_summary 测试 =====
 
     #[test]

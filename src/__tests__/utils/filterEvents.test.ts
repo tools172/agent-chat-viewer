@@ -169,6 +169,38 @@ describe("filterEvents (前端)", () => {
     expect(result[0].content).toHaveLength(2);
   });
 
+  // ======================== 未知事件类型 ========================
+
+  it("未知事件类型默认隐藏", () => {
+    const events = [
+      makeEvent("unknown", [{ blockType: "text", text: "telemetry" }]),
+    ];
+    const result = filterEvents(events, defaultFilter);
+    expect(result).toHaveLength(0);
+  });
+
+  it("开启显示系统消息后未知事件类型可见", () => {
+    const events = [
+      makeEvent("unknown", [{ blockType: "text", text: "telemetry" }]),
+    ];
+    const result = filterEvents(events, {
+      ...defaultFilter,
+      showSystemMessages: true,
+    });
+    expect(result).toHaveLength(1);
+  });
+
+  it("运行期未识别的事件类型（如旧版 Unknown 对象）默认隐藏", () => {
+    const event = makeEvent("unknown", [
+      { blockType: "text", text: "prompt snapshot" },
+    ]);
+    // 模拟旧后端把 EventType::Unknown 序列化成对象的情况
+    (event as { eventType: unknown }).eventType = {
+      unknown: "api-request-blob",
+    };
+    expect(filterEvents([event], defaultFilter)).toHaveLength(0);
+  });
+
   // ======================== 组合场景 ========================
 
   it("四个按钮全灰 — 只显示 text 块", () => {

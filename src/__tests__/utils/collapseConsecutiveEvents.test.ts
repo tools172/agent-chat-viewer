@@ -413,6 +413,34 @@ describe("collapseConsecutiveEvents", () => {
     expect(result[0].content[0]).toMatchObject({ text: "u2" });
   });
 
+  it("originalEvents：连续 System 事件自身仍可折叠", () => {
+    const original = [
+      makeEvent("system", "sys1"),
+      makeEvent("system", "sys2"),
+      makeEvent("user", "hello"),
+    ];
+    const result = collapseConsecutiveEvents(original, original);
+    expect(result).toHaveLength(2);
+    expect(result[0].eventType).toBe("system");
+    expect(result[0].content[0]).toMatchObject({ text: "sys2" });
+    expect(result[1].content[0]).toMatchObject({ text: "hello" });
+  });
+
+  it("originalEvents：连续 System 事件之间夹着隐藏事件时不折叠", () => {
+    const original = [
+      makeEvent("system", "sys1"),
+      makeEvent("assistant", "", {
+        content: [{ blockType: "thinking", thinking: "hmm", signature: "" }],
+      }),
+      makeEvent("system", "sys2"),
+    ];
+    const filtered = [original[0], original[2]];
+    const result = collapseConsecutiveEvents(filtered, original);
+    expect(result).toHaveLength(2);
+    expect(result[0].content[0]).toMatchObject({ text: "sys1" });
+    expect(result[1].content[0]).toMatchObject({ text: "sys2" });
+  });
+
   it("originalEvents：中间的 Assistant 事件仍阻止合并", () => {
     const original = [
       makeEvent("user", "u1"),
