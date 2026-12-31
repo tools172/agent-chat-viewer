@@ -37,7 +37,9 @@ function shouldShowEvent(event: ChatEvent, config: FilterConfig): boolean {
     case "ai_title":
       return false; // 始终隐藏的元数据事件
     default:
-      return true;
+      // 未识别的事件类型默认按系统消息处理（与 Rust 侧 Unknown 一致），
+      // 避免遥测/记录类事件意外出现在对话流中。
+      return config.showSystemMessages;
   }
 }
 
@@ -67,20 +69,27 @@ export function collapseConsecutiveEvents(
 
   // 原始时间线上的序号映射（uuid → index），用于相邻判断。
   // 仅记录首次出现，避免多个缺 uuid 的元数据事件（都映射到 "unknown"）互相覆盖。
+  // - nonStructural：跳过 System/Developer，使隐藏的结构性事件对 user/assistant
+  //   的"相邻"判断透明（避免它们既不可见、又阻止合并）。
+  // - all：包含所有事件，用于判断 System/Developer 自身是否连续，否则它们
+  //   永远查不到序号而无法折叠。
   const originalIndex = originalEvents
     ? (() => {
-        const map = new Map<string, number>();
-        let idx = 0;
-        originalEvents.forEach((e) => {
-          // System / Developer 是结构性消息（默认隐藏，通常是系统提示、模型切换通知），
-          // 在"相邻"判断中当作透明，避免它们既不可见、又阻止合并造成的矛盾。
-          if (e.eventType === "system" || e.eventType === "developer") return;
-          if (!map.has(e.uuid)) {
-            map.set(e.uuid, idx);
-            idx++;
+        const all = new Map<string, number>();
+        const nonStructural = new Map<string, number>();
+        let nonStructuralIdx = 0;
+        originalEvents.forEach((e, idx) => {
+          if (!all.has(e.uuid)) all.set(e.uuid, idx);
+          if (
+            e.eventType !== "system" &&
+            e.eventType !== "developer" &&
+            !nonStructural.has(e.uuid)
+          ) {
+            nonStructural.set(e.uuid, nonStructuralIdx);
+            nonStructuralIdx++;
           }
         });
-        return map;
+        return { all, nonStructural };
       })()
     : null;
 
@@ -142,11 +151,18 @@ export function collapseConsecutiveEvents(
 function isOriginallyAdjacent(
   a: ChatEvent,
   b: ChatEvent,
-  originalIndex: Map<string, number> | null,
+  originalIndex: {
+    all: Map<string, number>;
+    nonStructural: Map<string, number>;
+  } | null,
 ): boolean {
   if (!originalIndex) return true;
-  const ia = originalIndex.get(a.uuid);
-  const ib = originalIndex.get(b.uuid);
+  const map =
+    a.eventType === "system" || a.eventType === "developer"
+      ? originalIndex.all
+      : originalIndex.nonStructural;
+  const ia = map.get(a.uuid);
+  const ib = map.get(b.uuid);
   // 任一事件在原始序列中找不到时，保守地视为不相邻（不折叠），
   // 避免在异常情况下重新引入"吞消息"问题。
   if (ia === undefined || ib === undefined) return false;
